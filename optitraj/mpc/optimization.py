@@ -178,14 +178,24 @@ class OptimalControlProblem(ABC):
     def solve(self, x0: np.ndarray, xF: np.ndarray, u0: np.ndarray,
               p: np.ndarray = None) -> np.ndarray:
         """
-        Solve the optimal control problem for the given initial state and control
+        Solve the optimal control problem for the given initial state and control.
 
+        ``p`` supplies the complete parameter vector, including initial and target
+        states. If omitted, it defaults to ``concatenate([x0, xF])``. Problems
+        extending ``_parameter_length`` must supply their additional parameters.
         """
         if p is None:
             p = np.concatenate([x0, xF])
+        parameters = np.asarray(p, dtype=float).reshape(-1)
+        if parameters.size != self.P.numel():
+            raise ValueError(
+                f"Expected {self.P.numel()} parameters, got {parameters.size}. "
+                "Supply the complete parameter vector with p."
+            )
+        if not np.isfinite(parameters).all():
+            raise ValueError("Parameters must be finite.")
 
         state_init = ca.DM(x0)
-        state_final = ca.DM(xF)
 
         X0 = ca.repmat(state_init, 1, self.N+1)
         U0 = ca.repmat(u0, 1, self.N)
@@ -204,10 +214,7 @@ class OptimalControlProblem(ABC):
             'ubx': self.pack_variables_fn(**self.ubx)['flat'],
         }
         
-        args['p'] = ca.vertcat(
-            state_init,    # current state
-            state_final   # target state
-        )
+        args['p'] = ca.DM(parameters)
 
         args['x0'] = ca.vertcat(
             ca.reshape(X0, n_states*(self.N+1), 1),
@@ -271,7 +278,8 @@ class OptimalControlProblem(ABC):
     def init_optimization(self, solver_opts: Dict = None) -> None:
         """Initialize the optimization problem, update constraints, and set up the cost function."""
         if self.is_initialized:
-            self.g = []
+            # Dynamics and subclass constraints belong to the problem definition;
+            # changing solver options must not discard them.
             self.cost: float = 0.0
 
         self.update_bound_constraints()

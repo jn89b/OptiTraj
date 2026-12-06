@@ -30,3 +30,8 @@ To install OptiTraj, you will need Python 3.7 or above. Follow these steps to se
 - [NumPy](https://numpy.org/)
 - [Matplotlib](https://matplotlib.org/)
 
+# API regression audit
+
+See [the optimization API audit](docs/api-audit.md) for parameter forwarding and
+solver reinitialization fixes, focused offline tests, and remaining limitations.
+
