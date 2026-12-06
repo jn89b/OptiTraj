@@ -70,6 +70,27 @@ class OptimizationApiTests(unittest.TestCase):
         self.assertEqual(problem.g.numel(), 3)
         self.assertEqual(problem.init_solver.call_count, 2)
 
+    def test_custom_inequality_bounds_reach_real_solver(self):
+        class BoundedIntegrator(IntegratorProblem):
+            def constraint_bounds(self):
+                return [0, 0, -np.inf], [0, 0, 0.25]
+        problem = BoundedIntegrator()
+        problem.g = ca.vertcat(problem.g, problem.U[0])
+        problem.init_optimization({"ipopt.print_level": 0, "print_time": False})
+        raw = problem.solve([0.], [2.], [0.])
+        states, controls = problem.unpack_solution(raw)
+        np.testing.assert_allclose(controls, [[0.25]], atol=1e-6)
+        np.testing.assert_allclose(states, [[0., 0.25]], atol=1e-6)
+
+    def test_malformed_constraint_bounds_fail_before_solver(self):
+        problem = IntegratorProblem()
+        problem.solver = Mock()
+        for bounds in (([0], [0]), ([0, float("nan")], [0, 0]), ([1, 0], [0, 0])):
+            problem.constraint_bounds = Mock(return_value=bounds)
+            with self.assertRaises(ValueError):
+                problem.solve([0.], [1.], [0.])
+        problem.solver.assert_not_called()
+
     def test_real_solve_respects_parameters_and_dynamics_after_reinit(self):
         problem = ExtendedProblem()
         options = {"ipopt.print_level": 0, "print_time": False}

@@ -44,4 +44,18 @@ source hashes and timing results are reported in
 MIDE Vanguard workspace. This relative link requires that workspace layout.
 
 The parent integration review branch pins this fix. Review it before merging.
-Generic constraint bounds and warm starting remain separate follow-up work.
+Generic constraint bounds were subsequently addressed below; shifted warm starting remains separate work.
+
+## Camera-study constraint API follow-up
+
+API-03 is now addressed by an overridable `constraint_bounds()` method. The
+base returns equality bounds sized from the complete `g` vector, instead of
+assuming dynamics-only constraints. `solve()` validates matching dimensions,
+ordered bounds and absence of NaN before calling IPOPT; one-sided infinity is
+allowed. Existing dynamics-only callers retain identical bounds. This supports
+the aircraft/target separation inequality in the optional camera study without
+copying solver invocation into the adapter. Added real inequality-constrained
+integrator coverage and malformed-bound rejection tests. Verification results
+will be recorded after the image harness runs; implementation alone is not a pass.
+
+Verification: the camera-study Docker harness ran **7 API tests successfully**, including the real inequality problem and malformed-bound checks. Evidence: parent `.mide-sitl/mpc/camera-health-fixed/tests.log`; CasADi 3.7.2, NumPy 1.26.4, AMD64. The change does not alter solver options, aircraft objective or state/control limits.

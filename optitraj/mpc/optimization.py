@@ -203,9 +203,12 @@ class OptimalControlProblem(ABC):
         n_states = self.casadi_model.n_states
         n_controls = self.casadi_model.n_controls
 
-        num_constraints = n_states*(self.N+1)
-        lbg = ca.DM.zeros((num_constraints, 1))
-        ubg = ca.DM.zeros((num_constraints, 1))
+        lower, upper = self.constraint_bounds()
+        lbg, ubg = (np.asarray(v, dtype=float).reshape(-1) for v in (lower, upper))
+        if lbg.size != self.g.numel() or ubg.size != self.g.numel():
+            raise ValueError("Constraint bounds must match the complete constraint vector.")
+        if np.isnan(lbg).any() or np.isnan(ubg).any() or np.any(lbg > ubg):
+            raise ValueError("Constraint bounds must be ordered and contain no NaN.")
 
         args = {
             'lbg': lbg,
@@ -231,6 +234,14 @@ class OptimalControlProblem(ABC):
         )
 
         return solution
+
+    def constraint_bounds(self):
+        """Bounds for every entry of g; override for inequality constraints.
+
+        By default all constraints are equalities at zero, including extra
+        subclass equalities. Infinite one-sided bounds are supported.
+        """
+        return np.zeros(self.g.numel()), np.zeros(self.g.numel())
 
     def set_dynamic_constraints(self):
         """
