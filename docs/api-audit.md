@@ -59,3 +59,32 @@ integrator coverage and malformed-bound rejection tests. Verification results
 will be recorded after the image harness runs; implementation alone is not a pass.
 
 Verification: the camera-study Docker harness ran **7 API tests successfully**, including the real inequality problem and malformed-bound checks. Evidence: parent `.mide-sitl/mpc/camera-health-fixed/tests.log`; CasADi 3.7.2, NumPy 1.26.4, AMD64. The change does not alter solver options, aircraft objective or state/control limits.
+
+## Primal warm-start API (2026-12-06)
+
+API-04 is addressed for callers that supply `initial_guess=(X,U)` to `solve`.
+The keyword is optional and validated for exact model/horizon shapes and finite
+values before solver invocation. Calls without it retain the previous seed.
+A reusable `rollout_initial_guess(state, controls)` helper uses the same RK4
+integration as dynamic constraints. It guarantees neither obstacle nor state
+bound feasibility. It does not cache solver state or dual multipliers; the
+caller owns trajectory selection, acceptance and reset policy.
+
+The directional adapter owns elapsed-time control shifting and accepts only
+validated successful trajectories into its cache. No OptiTraj objective,
+constraint, tolerance, solver option or dependency changed. This is a missing
+initialization capability, not proof of a timing improvement or a solver bug.
+
+Focused network-disabled Docker check: **10 API tests passed**, including exact
+seed packing, unchanged default seed, malformed/nonfinite seed rejection,
+RK4 rollout and a real seeded IPOPT solve. Parent artifact:
+`.mide-sitl/mpc/warm-start-validation/focused.log`. Integrated checks and timing
+will be recorded in parent `docs/mpc-warm-start.md` after completion.
+
+Final integration evidence: 10 API + 32 MPC + 123 stack/ROS tests passed (165,
+no skips); 36 overlapping CMake checks passed. Installed/source optimization
+module hashes match. The direct 120-call matched constant-seed replay timed out
+on all calls; rollout and reused-seed variants each succeeded on all 120 calls.
+Reused seeds were not faster than fresh rollouts in that single replay. The
+adapter still missed 2 deadlines in 30 seconds, so fresh 20 Hz acceptance remains
+failed. See parent `docs/mpc-warm-start.md` for commands, limits and raw data.

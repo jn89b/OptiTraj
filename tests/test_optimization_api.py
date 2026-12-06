@@ -36,6 +36,35 @@ class ExtendedProblem(IntegratorProblem):
 
 
 class OptimizationApiTests(unittest.TestCase):
+    def test_explicit_seed_reaches_solver_in_column_order(self):
+        problem = IntegratorProblem()
+        problem.solver = Mock()
+        problem.solve([1.], [2.], [0.], initial_guess=([[1., 3.]], [[2.]]))
+        np.testing.assert_array_equal(problem.solver.call_args.kwargs["x0"], [[1.], [3.], [2.]])
+        problem.solve([1.], [2.], [0.])
+        np.testing.assert_array_equal(problem.solver.call_args.kwargs["x0"], [[1.], [1.], [0.]])
+
+    def test_invalid_seed_rejected_before_solver(self):
+        problem = IntegratorProblem()
+        problem.solver = Mock()
+        for guess in (([[0.]], [[0.]]), ([[0., float("nan")]], [[0.]]),
+                      ([[0., 1.]], [[float("inf")]]), ([],), "bad"):
+            with self.subTest(guess=guess), self.assertRaises(ValueError):
+                problem.solve([0.], [1.], [0.], initial_guess=guess)
+        problem.solver.assert_not_called()
+
+    def test_rollout_and_real_seeded_solve(self):
+        problem = IntegratorProblem()
+        guess = problem.rollout_initial_guess([2.], [[1.]])
+        np.testing.assert_array_equal(guess[0], [[2., 3.]])
+        problem.init_optimization({"ipopt.print_level": 0, "print_time": False})
+        raw = problem.solve([2.], [4.], [1.], initial_guess=guess)
+        states, controls = problem.unpack_solution(raw)
+        np.testing.assert_allclose(states, [[2., 3.]], atol=1e-6)
+        np.testing.assert_allclose(controls, [[1.]], atol=1e-6)
+        with self.assertRaises(ValueError):
+            problem.rollout_initial_guess([float("nan")], [[1.]])
+
     def test_default_parameters_are_initial_and_target(self):
         problem = IntegratorProblem()
         problem.solver = Mock(return_value={"sentinel": True})

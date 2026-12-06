@@ -176,13 +176,16 @@ class OptimalControlProblem(ABC):
     #     pass
 
     def solve(self, x0: np.ndarray, xF: np.ndarray, u0: np.ndarray,
-              p: np.ndarray = None) -> np.ndarray:
+              p: np.ndarray = None, *, initial_guess=None) -> np.ndarray:
         """
         Solve the optimal control problem for the given initial state and control.
 
         ``p`` supplies the complete parameter vector, including initial and target
         states. If omitted, it defaults to ``concatenate([x0, xF])``. Problems
         extending ``_parameter_length`` must supply their additional parameters.
+        ``initial_guess=(X, U)`` optionally supplies finite trajectory arrays of
+        shape (n_states, N+1) and (n_controls, N). This is a primal seed, not
+        permission to use an infeasible result. Without it the old seed is used.
         """
         if p is None:
             p = np.concatenate([x0, xF])
@@ -197,8 +200,17 @@ class OptimalControlProblem(ABC):
 
         state_init = ca.DM(x0)
 
-        X0 = ca.repmat(state_init, 1, self.N+1)
-        U0 = ca.repmat(u0, 1, self.N)
+        if initial_guess is None:
+            X0 = ca.repmat(state_init, 1, self.N+1)
+            U0 = ca.repmat(u0, 1, self.N)
+        else:
+            if not isinstance(initial_guess, (tuple, list)) or len(initial_guess) != 2:
+                raise ValueError("initial_guess must contain state and control trajectories")
+            X0, U0 = (np.asarray(value, dtype=float) for value in initial_guess)
+            if (X0.shape != (self.casadi_model.n_states, self.N+1)
+                    or U0.shape != (self.casadi_model.n_controls, self.N)
+                    or not np.isfinite(X0).all() or not np.isfinite(U0).all()):
+                raise ValueError("initial_guess has incorrect shape or nonfinite values")
 
         n_states = self.casadi_model.n_states
         n_controls = self.casadi_model.n_controls
@@ -234,6 +246,37 @@ class OptimalControlProblem(ABC):
         )
 
         return solution
+
+    def rollout_initial_guess(self, state, controls):
+        """Roll out bounded controls with the same RK4 equations as constraints.
+
+        This satisfies model dynamics, but does not guarantee state or obstacle
+        feasibility. The caller must still validate the optimized result.
+        """
+        state = np.asarray(state, dtype=float)
+        controls = np.asarray(controls, dtype=float)
+        if (state.shape != (self.casadi_model.n_states,)
+                or controls.shape != (self.casadi_model.n_controls, self.N)
+                or not np.isfinite(state).all() or not np.isfinite(controls).all()):
+            raise ValueError("rollout requires finite state and control arrays of model shape")
+        if not hasattr(self, "_rollout_step"):
+            x = ca.MX.sym("rollout_x", self.casadi_model.n_states)
+            u = ca.MX.sym("rollout_u", self.casadi_model.n_controls)
+            f = self.casadi_model.function
+            k1 = f(x, u)
+            k2 = f(x + self.dt/2*k1, u)
+            k3 = f(x + self.dt/2*k2, u)
+            k4 = f(x + self.dt*k3, u)
+            self._rollout_step = ca.Function(
+                "rollout_step", [x, u], [x + self.dt/6*(k1+2*k2+2*k3+k4)])
+        states = np.empty((self.casadi_model.n_states, self.N+1))
+        states[:, 0] = state
+        for k in range(self.N):
+            states[:, k+1] = np.asarray(
+                self._rollout_step(states[:, k], controls[:, k])).ravel()
+        if not np.isfinite(states).all():
+            raise ValueError("rollout produced nonfinite states")
+        return states, controls.copy()
 
     def constraint_bounds(self):
         """Bounds for every entry of g; override for inequality constraints.
